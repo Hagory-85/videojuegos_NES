@@ -94,3 +94,9 @@ body{grid-template:"cab cab cab" auto "nav main lado" 1fr / 190px minmax(0,1fr) 
 #lado:not([hidden]){display:block;grid-area:lado;width:340px;overflow:auto;background:var(--panel);border:1px solid var(--borde);border-radius:6px}
 #aviso{bottom:24px}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
+.boton{flex:1;display:flex;align-items:center;justify-content:center;min-height:44px;border:1px solid var(--borde);border-radius:8px;background:var(--cab);color:var(--texto);text-decoration:none;font-size:15px}
+.dinero .tarjeta strong{font-size:22px}
+.linea .imp{flex:none;text-align:right;font-variant-numeric:tabular-nums}.baja{color:var(--rojo)!important}.sube{color:#3E9A3E!important}.oscuro .sube{color:#6fce6f!important}
+#v-orden{margin-bottom:4px}
+@media(max-width:480px){#nav button{font-size:10px}.seg [data-img]{padding:6px 2px;font-size:13px}}
+.din td:first-child{width:auto}

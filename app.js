@@ -16,17 +16,19 @@ const EST = Object.fromEntries(ESTADOS.map(e => [e[0], e]));
 const MIOS = ["tengo", "intercambio", "vender"];
 const CONSERVA = ["", "Suelto", "Con caja", "Completo (caja y manual)", "Precintado"];
 const MESES = ["", "enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
-const CAMPOS = ["estado", "conserva", "precio", "valor", "fecha", "nota", "puntos", "alta"];
+const CAMPOS = ["estado", "conserva", "precio", "valor", "fecha", "nota", "puntos", "alta", "gastos"];
+const PRECIOS = [["suelto", "Suelto", "Suelto"], ["caja", "Con caja", "Con caja"], ["completo", "Completo (caja y manual)", "Completo"], ["precintado", "Precintado", "Precintado"]];
 const TRAZO = 'fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"';
 const MODULOS = [["inicio", "Inicio", `<path ${TRAZO} d="M3 11 12 4l9 7M6 10v10h12V10"/>`],
   ["catalogo", "Catálogo", `<path ${TRAZO} d="M5 3h14v18H5zM9 6h7v7H9zM9 21v-3h7v3"/>`],
   ["coleccion", "Mi colección", `<path ${TRAZO} d="M4 5h4v14H4zM8 8h4v11H8zM13 6l4-1 3 14-4 1z"/>`],
   ["buscados", "Los que busco", `<path ${TRAZO} d="M12 20 4 12a5 5 0 0 1 8-6 5 5 0 0 1 8 6z"/>`],
+  ["valoracion", "Valoración", `<circle ${TRAZO} cx="12" cy="12" r="9"/><path ${TRAZO} d="M15.5 8.5a4.5 4.5 0 1 0 0 7M7 11h6M7 13.5h6"/>`],
   ["estadisticas", "Estadísticas", `<path ${TRAZO} d="M4 20h16M7 20v-7M12 20V5M17 20v-10"/>`]];
 const norm = x => String(x ?? "").normalize("NFKD").replace(/[^\x00-\x7f]/g, "").toLowerCase().replace(/'/g, "")
   .replace(/[^0-9a-z]+/g, " ").trim();
 const claveOrden = t => norm((t || "").replace(/^(The|A|An|El|La|Los|Las|Le|Les) /, ""));
-const euros = v => v == null ? "" : v.toLocaleString("es-ES", {minimumFractionDigits: 2, maximumFractionDigits: 2}) + " €";
+const euros = v => v == null ? "" : v.toLocaleString("es-ES", {minimumFractionDigits: 2, maximumFractionDigits: 2}) + "\u00a0€";
 const hoy = () => { const d = new Date(); return [d.getFullYear(), d.getMonth() + 1, d.getDate()].map(n => String(n).padStart(2, "0")).join("-"); };
 function numero(t) {
   let s = String(t || "").replace(/[€\s]/g, "");
@@ -52,7 +54,7 @@ const op = async (tabla, modo, f) => {
     t.onerror = t.onabort = () => mal(t.error);
   });
 };
-let D = {mio: {}, cambios: {}, propios: {}, sucio: false, op: {}};
+let D = {mio: {}, cambios: {}, propios: {}, precios: {}, sucio: false, op: {}};
 let cola = Promise.resolve();
 function persistir(cambio = true) {
   if (cambio) D.sucio = true;
@@ -90,6 +92,14 @@ function preparar(t) {
 }
 const estado = e => (D.mio[e.i] || {}).estado || "";
 const esMio = e => MIOS.includes(estado(e));
+const coste = i => { const m = D.mio[i] || {}; return m.precio == null && m.gastos == null ? null : (m.precio || 0) + (m.gastos || 0); };
+function valorDe(i) {
+  const m = D.mio[i] || {}, p = D.precios[i] || {};
+  if (m.valor != null) return [m.valor, "fijado por ti"];
+  const n = m.conserva || "Suelto", k = PRECIOS.find(x => x[1] === n), v = k ? p[k[0]] : null;
+  return v == null ? [null, ""] : [v, `precio «${n}»${m.conserva ? "" : " (sin conservación puesta)"}`];
+}
+const conSigno = v => v == null ? "" : (v > 0 ? "+" : "") + euros(v);
 const nuevoFiltro = m => ({tipos: new Set(m === "catalogo" ? ["oficial"] : []), regiones: new Set(), anios: new Set(), generos: new Set(),
   companias: new Set(), mios: m === "coleccion" ? MIOS : m === "buscados" ? ["deseo"] : null, buscar: "", letra: "", faltan: false, fds: false, sin: false});
 const filtros = {catalogo: nuevoFiltro("catalogo"), coleccion: nuevoFiltro("coleccion"), buscados: nuevoFiltro("buscados")};
@@ -127,16 +137,20 @@ function resumen() {
     const e = eds.get(i);
     if (!e || !(m.estado in n)) continue;
     n[m.estado]++;
-    if (MIOS.includes(m.estado)) { mias++; pagado += m.precio || 0; valor += m.valor || 0; if (e.k === "oficial") tm.add(e._t); }
+    if (MIOS.includes(m.estado)) { mias++; pagado += coste(i) || 0; valor += valorDe(i)[0] || 0; if (e.k === "oficial") tm.add(e._t); }
   }
   return {titulos: new Set(of.map(e => e._t)).size, ediciones: of.length, todo: titulos.length, n, mias, pagado, valor, tm: tm.size};
 }
 
 /* ------------------------------------------------------------------ carátulas */
 const SIS = {NES: "Nintendo - Nintendo Entertainment System", FDS: "Nintendo - Family Computer Disk System"};
+const CARTUCHOS = "https://raw.githubusercontent.com/dually8/nes-cart-browser/441bc6041c079e06646fa10fbd8caf836b8227eb/static/assets/";
+const claveFoto = (e, tipo) => tipo === "ct" ? "ct|" + e.i : e.i;
+const conFoto = (e, tipo) => (tipo === "c" || tipo === "ct") && fotos.has(claveFoto(e, tipo));
+const tipoGal = () => D.op.ver === "cartuchos" ? "ct" : "c";
 const CARP = {c: "Named_Boxarts", ti: "Named_Titles", ca: "Named_Snaps"};
 const ALMACEN = "nes-imagenes";
-const tieneImg = (e, tipo) => !!e[tipo] || (tipo === "c" && fotos.has(e.i));
+const tieneImg = (e, tipo) => !!e[tipo] || conFoto(e, tipo);
 const claveImg = (e, tipo) => new URL(`imagen-local/${e.s || "NES"}/${tipo}/${encodeURIComponent(e[tipo])}.jpg`, location.href.split(/[?#]/)[0]).href;
 const urls = new Map();
 let activas = 0, sinRed = 0; const espera = [];
@@ -163,7 +177,7 @@ async function reducir(blob, lado = 520) {
 async function bajar(e, tipo) {
   const fin = `/${CARP[tipo]}/${encodeURIComponent(e[tipo] + ".png")}`, sis = SIS[e.s || "NES"];
   let falta = false;
-  for (const u of [`https://raw.githubusercontent.com/libretro-thumbnails/${sis.replace(/ /g, "_")}/master${fin}`,
+  for (const u of tipo === "ct" ? [`${CARTUCHOS}${encodeURIComponent(e.ct)}.webp`] : [`https://raw.githubusercontent.com/libretro-thumbnails/${sis.replace(/ /g, "_")}/master${fin}`,
     `https://thumbnails.libretro.com/${encodeURIComponent(sis)}${fin}`]) {
     try {
       const corte = new AbortController(), reloj = setTimeout(() => corte.abort(), 25000);
@@ -177,7 +191,7 @@ async function bajar(e, tipo) {
   throw new Error(falta ? "no-existe" : "sin-red");
 }
 async function traer(e, tipo) {
-  if (tipo === "c" && fotos.has(e.i)) return op("fotos", "readonly", s => s.get(e.i));
+  if (conFoto(e, tipo)) return op("fotos", "readonly", s => s.get(claveFoto(e, tipo)));
   const a = await caches.open(ALMACEN), k = claveImg(e, tipo), r = await a.match(k);
   if (r) return r.blob();
   await turno();
@@ -189,7 +203,7 @@ async function traer(e, tipo) {
 }
 let lleno = false;
 async function urlImg(e, tipo) {
-  const k = (tipo === "c" && fotos.has(e.i) ? "f:" + e.i : e.s + tipo + e[tipo]);
+  const k = (conFoto(e, tipo) ? "f:" + claveFoto(e, tipo) : e.s + tipo + e[tipo]);
   if (urls.has(k)) { const u = urls.get(k); urls.delete(k); urls.set(k, u); return u; }
   const b = await traer(e, tipo);
   if (urls.has(k)) return urls.get(k);
@@ -206,7 +220,7 @@ async function ponerImg(caja, e, tipo, nombre) {
   caja.dataset.ok = "1";
   try {
     const u = await urlImg(e, tipo), im = new Image();
-    im.alt = `${{c: "Carátula", ti: "Pantalla de título", ca: "Imagen del juego"}[tipo]} de ${nombre}`;
+    im.alt = `${{c: "Carátula", ct: "Cartucho", ti: "Pantalla de título", ca: "Imagen del juego"}[tipo]} de ${nombre}`;
     im.src = u;
     caja.replaceChildren(im);
   } catch (x) {
@@ -264,7 +278,7 @@ function ir(m) {
 function pintar() {
   if (vigia) vigia.disconnect();
   if (fin) fin.disconnect();
-  ({inicio: verInicio, estadisticas: verEst}[modulo] || verLista)();
+  ({inicio: verInicio, estadisticas: verEst, valoracion: verValor}[modulo] || verLista)();
 }
 
 /* ------------------------------------------------------------------ inicio */
@@ -280,7 +294,7 @@ function verInicio() {
     ${tarj("coleccion", "#3E9A3E", "Mi colección", r.mias, `${r.n.intercambio} para cambiar · ${r.n.vender} para vender`)}
     ${tarj("buscados", "#C97A10", "Los que busco", r.n.deseo, "los que quieres conseguir")}
     ${tarj("todo", "#2A5CA8", "Catálogo completo", r.todo, "también piratas, prototipos y caseros")}</div>
-    ${r.mias ? `<p>Tienes ${plural(r.tm, "título oficial", "títulos oficiales")} de ${miles(r.titulos)}.${r.pagado ? ` Has pagado ${euros(r.pagado)}.` : ""}${r.valor ? ` Valor actual: ${euros(r.valor)}.` : ""}</p>`
+    ${r.mias ? `<p>Tienes ${plural(r.tm, "título oficial", "títulos oficiales")} de ${miles(r.titulos)}.${r.pagado ? ` Te ha costado ${euros(r.pagado)}.` : ""}${r.valor ? ` Vale ${euros(r.valor)}.` : ""}</p>`
       : `<p>Aún no has marcado ningún juego. Elige uno en el catálogo y pulsa «Lo tengo» o «Lo busco», o carga tu colección del ordenador.</p>`}
     <button id="i-cargar">Cargar colección…</button>
     <h2>Títulos oficiales por año</h2><div class="anios">${Object.keys(cu).sort().map(a => `<button data-a="${a}" aria-label="${a}: ${cu[a]} títulos">${cu[a]}<i style="height:${Math.round(cu[a] / tope * 165)}px"><u style="height:${100 * (mi[a] || 0) / cu[a]}%"></u></i>${ancha.matches ? a : "’" + a.slice(2)}</button>`).join("")}</div>
@@ -314,7 +328,7 @@ function verLista() {
   vigia = new IntersectionObserver(es => es.forEach(x => {
     if (!x.isIntersecting || x.target.dataset.ok) return;
     const it = items[+x.target.parentNode.dataset.n];
-    if (it && tieneImg(it.ed, "c")) ponerImg(x.target, it.ed, "c", it.nombre);
+    if (it && tieneImg(it.ed, tipoGal())) ponerImg(x.target, it.ed, tipoGal(), it.nombre);
   }), {root: $("#main"), rootMargin: "300px"});
   fin = new IntersectionObserver(es => { if (es[0].isIntersecting) masItems(); }, {root: $("#main"), rootMargin: "900px"});
   $("#juegos").onclick = e => {
@@ -362,7 +376,7 @@ function masItems(cuantos = 120) {
 }
 function verVista() {
   const o = D.op, seg = (k, act, ops) => `<div class="seg" data-k="${k}">${ops.map(([v, n]) => `<button data-v="${v}" aria-pressed="${v === act}">${n}</button>`).join("")}</div>`;
-  const h = hoja("Vista", `<p class="sub">Cómo se ven</p>${seg("ver", o.ver || "galeria", [["galeria", "Carátulas"], ["lista", "Lista"]])}
+  const h = hoja("Vista", `<p class="sub">Cómo se ven</p>${seg("ver", o.ver || "galeria", [["galeria", "Carátulas"], ["cartuchos", "Cartuchos"], ["lista", "Lista"]])}
     <p class="sub">Tamaño de las carátulas</p>${seg("tam", o.tam || "m", [["p", "Pequeñas"], ["m", "Medianas"], ["g", "Grandes"]])}
     <p class="sub">Ediciones del mismo juego</p>${seg("agrupar", String(agrupar()), [["true", "Agrupadas"], ["false", "Por separado"]])}
     <p class="sub">Carátula preferida al agrupar</p>${seg("preferida", o.preferida || "Europa", [["Europa", "Europa"], ["EE. UU.", "EE. UU."], ["Japón", "Japón"]])}`);
@@ -409,7 +423,7 @@ function verFiltro() {
 
 /* ------------------------------------------------------------------ detalles */
 function elegir(i) {
-  actual = i; imgTipo = "c";
+  actual = i; imgTipo = tipoGal();
   document.querySelectorAll("#juegos .sel").forEach(x => x.classList.remove("sel"));
   const n = items.findIndex(it => it.eds.some(e => e.i === i)), b = $(`#juegos [data-n="${n}"]`);
   if (b) b.classList.add("sel");
@@ -419,21 +433,23 @@ function detalles() {
   const e = eds.get(actual);
   if (!e) { $("#lado").hidden = true; return; }
   const t = e._t, m = D.mio[e.i] || {}, est = estado(e);
-  if (!tieneImg(e, imgTipo)) imgTipo = "c";
+  if (!tieneImg(e, imgTipo) && imgTipo !== "ct") imgTipo = "c";
+  const [val, valDe] = valorDe(e.i), cos = coste(e.i), pr = D.precios[e.i];
   const orden = TIPOS.map(x => x[0]);
   const todas = [...t.e].sort((a, b) => orden.indexOf(a.k) - orden.indexOf(b.k) || (a.s === "FDS") - (b.s === "FDS") || (a.a || 9999) - (b.a || 9999));
   const filas = [["Región", (e.r || []).join(", ")], ["Salida", e.a ? (e.m ? `${MESES[e.m]} de ` : "") + e.a : ""], ["Primera salida", t.a && t.a !== e.a ? t.a : ""],
     ["Género", e.g], ["Editora", e.p], ["Desarrolladora", e.d], ["Jugadores", e.j || ""], ["Saga", e.f], ["Soporte", SOPORTES[e.s || "NES"]], ["Tipo", TIPO1[e.k]],
-    ["Código", e.n], ["Versión", [...(e.x || []), ...(e.v || [])].join(", ")], ["Conservación", m.conserva], ["Pagado", euros(m.precio)], ["Valor actual", euros(m.valor)],
+    ["Código", e.n], ["Versión", [...(e.x || []), ...(e.v || [])].join(", ")], ["Conservación", m.conserva], ["Pagado", euros(m.precio)], ["Otros gastos", euros(m.gastos)], ["Valor", est && val != null ? `${euros(val)} · ${valDe}` : ""], ["Diferencia", est && val != null && cos != null ? conSigno(val - cos) : ""],
+    ...(pr ? [...PRECIOS.map(([k, , n]) => [`Precio ${n.toLowerCase()}`, euros(pr[k])]), ["Precios de", `${pr.fecha} (${pr.fuente})`]] : []),
     ["Comprado", m.fecha], ["Mi nota", m.puntos ? `${m.puntos} / 10` : ""], ["Comentario", m.nota]].filter(x => x[1]);
   const html = `${norm(t.t) !== norm(e.t) ? `<p class="sub">Conocido como: ${esc(t.t)}</p>` : ""}
-    <div class="grande">${hueco(tieneImg(e, imgTipo) ? "Cargando…" : "No hay carátula de esta edición.")}</div>
-    <div class="seg">${[["c", "Carátula"], ["ti", "Título"], ["ca", "El juego"]].map(([k, n]) => `<button data-img="${k}" aria-pressed="${k === imgTipo}" ${tieneImg(e, k) ? "" : "disabled"}>${n}</button>`).join("")}</div>
+    <div class="grande">${hueco(tieneImg(e, imgTipo) ? "Cargando…" : imgTipo === "ct" ? "No hay foto del cartucho de esta edición." : "No hay carátula de esta edición.")}</div>${imgTipo === "ct" && e.cx && !conFoto(e, "ct") ? '<p class="sub" style="text-align:center">Foto del cartucho de EE. UU.</p>' : ""}
+    <div class="seg">${[["c", "Carátula"], ["ct", "Cartucho"], ["ti", "Título"], ["ca", "El juego"]].map(([k, n]) => `<button data-img="${k}" aria-pressed="${k === imgTipo}" ${k === "ct" || tieneImg(e, k) ? "" : "disabled"}>${n}</button>`).join("")}</div>
     <div class="est4">${ESTADOS.map(([k, n, c]) => `<button data-e="${k}" aria-pressed="${k === est}" ${k === est ? `style="background:${c};border-color:${c};color:#fff"` : ""}>${n}</button>`).join("")}</div>
-    <button id="d-mio" style="width:100%">Mi ejemplar: precio, estado y notas…</button>
+    <div class="acc"><button id="d-mio">Mi ejemplar: conservación y lo pagado…</button><button id="d-precios">Precio según el estado…</button></div>
     <h2>${plural(todas.length, "edición", "ediciones")} de este título</h2><div class="eds">${todas.map((x, i) => `<button data-x="${i}" aria-pressed="${x === e}">${estado(x) ? EST[estado(x)][3] + " " : ""}${esc([(x.r || []).join(", "), x.a, x.k !== "oficial" && TIPO1[x.k], x.s === "FDS" && "disquete"].filter(Boolean).join(" · "))} – ${esc(x.t)}</button>`).join("")}</div>
     <h2>Ficha</h2><dl>${filas.map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join("")}</dl>
-    <div class="acc"><button id="d-foto">Poner mi propia foto…</button>${fotos.has(e.i) ? '<button id="d-nofoto">Quitar mi foto</button>' : ""}<button id="d-datos">Corregir datos…</button>
+    <div class="acc"><button id="d-foto">Poner mi foto ${imgTipo === "ct" ? "del cartucho" : "de la caja"}…</button>${conFoto(e, imgTipo === "ct" ? "ct" : "c") ? '<button id="d-nofoto">Quitar mi foto</button>' : ""}<button id="d-datos">Corregir datos…</button>
     ${e.i.startsWith("P:") ? '<button id="d-borrar" style="color:var(--rojo)">Eliminar este juego</button>' : ""}</div>`;
   let r;
   if (ancha.matches) {
@@ -450,14 +466,15 @@ function detalles() {
   r.querySelectorAll("[data-e]").forEach(b => b.onclick = () => marcar(e, b.dataset.e));
   r.querySelectorAll("[data-x]").forEach(b => b.onclick = () => { actual = todas[+b.dataset.x].i; detalles(); });
   r.querySelector("#d-mio").onclick = () => fichaMio(e);
+  r.querySelector("#d-precios").onclick = () => fichaPrecios(e);
   r.querySelector("#d-datos").onclick = () => fichaDatos(e);
   r.querySelector("#d-foto").onclick = () => { $("#foto").value = ""; $("#foto").click(); };
   const nf = r.querySelector("#d-nofoto"), bo = r.querySelector("#d-borrar");
-  if (nf) nf.onclick = async () => { await op("fotos", "readwrite", s => s.delete(e.i)); fotos.delete(e.i); refrescar(); };
+  if (nf) nf.onclick = async () => { const k = claveFoto(e, imgTipo); await op("fotos", "readwrite", s => s.delete(k)); fotos.delete(k); refrescar(); };
   if (bo) bo.onclick = async () => {
     if (!await preguntar("Eliminar juego", `¿Eliminar «${e.t}»? Lo añadiste a mano y no se puede deshacer.`, "Eliminar")) return;
-    delete D.propios[e.i]; delete D.mio[e.i]; delete D.cambios[e.i];
-    if (fotos.delete(e.i)) await op("fotos", "readwrite", s => s.delete(e.i));
+    delete D.propios[e.i]; delete D.mio[e.i]; delete D.cambios[e.i]; delete D.precios[e.i];
+    for (const k of [e.i, "ct|" + e.i]) if (fotos.delete(k)) await op("fotos", "readwrite", s => s.delete(k));
     persistir(); montar(); actual = null; $("#lado").hidden = true; pintar();
   };
 }
@@ -476,21 +493,22 @@ async function marcar(e, k) {
   if (estado(e) === k) {
     nuevo = "";
     const m = D.mio[e.i];
-    if (["conserva", "precio", "valor", "fecha", "nota", "puntos"].some(c => m[c]) && !await preguntar("Quitar de mi colección",
+    if (["conserva", "precio", "gastos", "valor", "fecha", "nota", "puntos"].some(c => m[c]) && !await preguntar("Quitar de mi colección",
       `Se borrarán también los datos de tu ejemplar de «${e.t}» (precio, comentario…).`, "Quitar")) { detalles(); return; }
   }
   guardarMio(e.i, {estado: nuevo});
   refrescar();
 }
 $("#foto").onchange = async ev => {
-  const a = ev.target.files[0], i = actual;
-  if (!a || !i) return;
+  const a = ev.target.files[0], tipo = imgTipo === "ct" ? "ct" : "c";
+  if (!a || !actual) return;
+  const i = claveFoto({i: actual}, tipo);
   try {
     const b = await reducir(a, 900);
     await op("fotos", "readwrite", s => s.put(b, i));
     fotos.add(i);
     if (urls.has("f:" + i)) { URL.revokeObjectURL(urls.get("f:" + i)); urls.delete("f:" + i); }
-    imgTipo = "c"; refrescar();
+    imgTipo = tipo; refrescar();
   } catch { avisar("No se puede leer esa imagen."); }
 };
 
@@ -503,7 +521,7 @@ function fichaMio(e) {
   const m = D.mio[e.i] || {}, dec = x => x == null ? "" : x.toFixed(2).replace(".", ",");
   const iso = (m.fecha || "").split("/").reverse().join("-");
   const h = hoja("Mi ejemplar", `<p class="sub">${esc(e.t)} · ${esc((e.r || []).join(", "))}</p><form novalidate>${elige("estado", "Estado", m.estado || "tengo", [...ESTADOS.map(x => [x[0], x[1]]), ["", "Quitar de mi colección"]])}
-    ${elige("conserva", "Conservación", m.conserva, CONSERVA)}${campo("precio", "Pagado (€)", dec(m.precio), 'inputmode="decimal"')}${campo("valor", "Valor actual (€)", dec(m.valor), 'inputmode="decimal"')}
+    ${elige("conserva", "Conservación", m.conserva, CONSERVA)}${campo("precio", "Pagado (€)", dec(m.precio), 'inputmode="decimal"')}${campo("gastos", "Otros gastos (€): envío, limpieza…", dec(m.gastos), 'inputmode="decimal"')}${campo("valor", "Valor (€), solo si quieres fijarlo tú", dec(m.valor), 'inputmode="decimal"')}<p class="sub">Si lo dejas vacío, se usa el precio según la conservación.</p>
     ${campo("fecha", "Fecha de compra", iso, 'type="date"')}${elige("puntos", "Mi nota (1 a 10)", m.puntos, ["", 10, 9, 8, 7, 6, 5, 4, 3, 2, 1])}
     <label>Comentario<textarea name="nota" rows="3">${esc(m.nota || "")}</textarea></label><div class="acc"><button class="primario">Guardar</button><button type="button" data-no>Cancelar</button></div></form>`);
   const f = h.querySelector("form");
@@ -511,8 +529,33 @@ function fichaMio(e) {
   f.onsubmit = ev => {
     ev.preventDefault();
     const v = n => f.elements[n].value.trim(), d = {estado: v("estado"), conserva: v("conserva"), nota: v("nota"), puntos: v("puntos") ? +v("puntos") : null, fecha: v("fecha").split("-").reverse().join("/")};
-    for (const k of ["precio", "valor"]) try { d[k] = numero(v(k)); } catch { return falla(f, k, "Ese importe no se entiende. Ejemplo: 24,50"); }
+    for (const k of ["precio", "gastos", "valor"]) try { d[k] = numero(v(k)); } catch { return falla(f, k, "Ese importe no se entiende. Ejemplo: 24,50"); }
     guardarMio(e.i, d);
+    cerrar(); refrescar();
+  };
+}
+function enlacesPrecio(e) {
+  const r = e.r || [], con = e.s === "FDS" ? "famicom disk system" : r.includes("Japón") ? "famicom" : ["EE. UU.", "Canadá", "Mundial"].some(x => r.includes(x)) ? "nes" : "pal nes";
+  const q = encodeURIComponent(`${e.t} ${con}`);
+  return [["PriceCharting", `https://www.pricecharting.com/search-products?type=prices&q=${q}`], ["eBay, vendidos", `https://www.ebay.es/sch/i.html?_nkw=${q}&LH_Sold=1&LH_Complete=1`]];
+}
+function fichaPrecios(e) {
+  const p = D.precios[e.i] || {}, dec = x => x == null ? "" : x.toFixed(2).replace(".", ",");
+  const h = hoja("Precio según el estado", `<p class="sub">${esc(e.t)} · ${esc((e.r || []).join(", "))}</p><p>Mira por cuánto se vende y apúntalo aquí. En PriceCharting, cambia la moneda a EUR.</p>
+    <div class="seg">${enlacesPrecio(e).map(([n, u]) => `<a class="boton" target="_blank" rel="noopener noreferrer" href="${esc(u)}">${n}</a>`).join("")}</div>
+    <form novalidate>${PRECIOS.map(([k, n]) => campo(k, `${n} (€)`, dec(p[k]), 'inputmode="decimal"')).join("")}${p.fecha ? `<p class="sub">Último cambio: ${esc(p.fecha)} (${esc(p.fuente)}).</p>` : ""}
+    <div class="acc"><button class="primario">Guardar</button><button type="button" data-no>Cancelar</button></div></form>`);
+  const f = h.querySelector("form");
+  h.querySelector("[data-no]").onclick = volver;
+  f.onsubmit = ev => {
+    ev.preventDefault();
+    const d = {};
+    for (const [k] of PRECIOS) try { d[k] = numero(f.elements[k].value); } catch { return falla(f, k, "Ese importe no se entiende. Ejemplo: 24,50"); }
+    if (PRECIOS.some(([k]) => d[k] !== (p[k] ?? null))) {
+      if (Object.values(d).every(v => v == null)) delete D.precios[e.i];
+      else D.precios[e.i] = {...d, fuente: "a mano", fecha: hoy().split("-").reverse().join("/")};
+      persistir();
+    }
     cerrar(); refrescar();
   };
 }
@@ -549,6 +592,32 @@ function fichaDatos(e) {
       ir("catalogo"); elegir(i);
     } else refrescar();
   };
+}
+
+/* ------------------------------------------------------------------ valoración */
+let ordenVal = "valor";
+function verValor() {
+  const l = Object.entries(D.mio).filter(([i, m]) => eds.has(i) && MIOS.includes(m.estado)).map(([i, m]) => {
+    const c = coste(i), [v, de] = valorDe(i);
+    return {i, e: eds.get(i), m, c, v, de, d: c == null || v == null ? null : v - c};
+  });
+  const s = k => l.reduce((a, x) => a + (x[k] || 0), 0), amb = l.filter(x => x.d != null), dif = s("d"), ca = amb.reduce((a, x) => a + x.c, 0);
+  const caja = (c, n, v, p) => `<div class="tarjeta" style="--c:${c}"><b>${n}</b><strong>${v}</strong><small>${p}</small></div>`;
+  const por = new Map();
+  l.forEach(x => { const k = x.m.conserva || "(sin conservación)", g = por.get(k) || [0, 0, 0]; g[0]++; g[1] += x.c || 0; g[2] += x.v || 0; por.set(k, g); });
+  const val = {valor: x => x.v, coste: x => x.c, dif: x => x.d}[ordenVal];
+  l.sort((a, b) => val ? (val(b) ?? -Infinity) - (val(a) ?? -Infinity) || 0 : claveOrden(a.e.t).localeCompare(claveOrden(b.e.t)));
+  $("#main").innerHTML = `<div class="tarjetas dinero">${caja("#2A5CA8", "Te ha costado", euros(s("c")), `${l.filter(x => x.c == null).length} de ${l.length} sin precio pagado`)}
+    ${caja("#3E9A3E", "Vale ahora", euros(s("v")), `${l.filter(x => x.v == null).length} de ${l.length} sin precio de mercado`)}
+    ${caja(dif < 0 ? "#C43D39" : "#3E9A3E", "Diferencia", (conSigno(dif) || euros(0)) + "", `${ca ? `${dif > 0 ? "+" : ""}${Math.round(100 * dif / ca)}\u00a0%, ` : ""}con ${plural(amb.length, "juego que tiene", "juegos que tienen")} los dos datos`)}</div>
+    ${l.length ? `<table class="est din"><thead><tr><th>Conservación</th><th>Juegos</th><th>Costó</th><th>Vale</th></tr></thead><tbody>${[...por].sort((a, b) => b[1][2] - a[1][2]).map(([k, g]) => `<tr><td>${esc(k)}</td><td>${g[0]}</td><td>${euros(g[1])}</td><td>${euros(g[2])}</td></tr>`).join("")}</tbody></table>
+    <h2>Juego a juego</h2><select id="v-orden" aria-label="Ordenar">${[["valor", "Ordenar por valor"], ["coste", "Ordenar por lo que costó"], ["dif", "Ordenar por diferencia"], ["nombre", "Ordenar por título"]].map(([k, n]) => `<option value="${k}" ${k === ordenVal ? "selected" : ""}>${n}</option>`).join("")}</select>
+    <div class="lista">${l.map(x => `<button class="linea" data-v="${esc(x.i)}"><span><b>${esc(x.e.t)}</b><small>${esc([(x.e.r || []).join(", "), x.m.conserva || "sin conservación"].join(" · "))}</small><small>Costó ${x.c == null ? "(sin poner)" : euros(x.c)}</small></span><span class="imp"><b>${x.v == null ? "sin precio" : euros(x.v)}</b><small class="${x.d < 0 ? "baja" : "sube"}">${conSigno(x.d)}</small></span></button>`).join("")}</div>
+    <p class="sub">El valor es el precio que corresponde a la conservación de tu ejemplar; si no la has puesto, cuenta como suelto. Si fijas tú un valor, manda el tuyo.</p>`
+      : '<p class="vacio">Marca juegos con «Lo tengo» para valorarlos aquí.</p>'}`;
+  if (!l.length) return;
+  $("#v-orden").onchange = e => { ordenVal = e.target.value; verValor(); };
+  $("#main").querySelectorAll("[data-v]").forEach(b => b.onclick = () => { actual = b.dataset.v; imgTipo = tipoGal(); detalles(); });
 }
 
 /* ------------------------------------------------------------------ estadísticas */
@@ -591,11 +660,13 @@ const sql = () => sqlListo || (sqlListo = new Promise((ok, mal) => {
 async function hacerDb() {
   const S = await sql(), b = new S.Database();
   try {
-    b.run(`CREATE TABLE mio(id TEXT PRIMARY KEY, estado TEXT, conserva TEXT, precio REAL, valor REAL, fecha TEXT, nota TEXT, puntos INTEGER, alta TEXT);
-      CREATE TABLE cambios(id TEXT PRIMARY KEY, datos TEXT); CREATE TABLE propios(id TEXT PRIMARY KEY, titulo TEXT, datos TEXT); BEGIN`);
-    for (const [i, m] of Object.entries(D.mio)) b.run("INSERT INTO mio VALUES(?,?,?,?,?,?,?,?,?)", [i, ...CAMPOS.map(k => m[k] ?? null)]);
+    b.run(`CREATE TABLE mio(id TEXT PRIMARY KEY, estado TEXT, conserva TEXT, precio REAL, valor REAL, fecha TEXT, nota TEXT, puntos INTEGER, alta TEXT, gastos REAL);
+      CREATE TABLE cambios(id TEXT PRIMARY KEY, datos TEXT); CREATE TABLE propios(id TEXT PRIMARY KEY, titulo TEXT, datos TEXT);
+      CREATE TABLE precios(id TEXT PRIMARY KEY, suelto REAL, caja REAL, completo REAL, precintado REAL, fuente TEXT, fecha TEXT); BEGIN`);
+    for (const [i, m] of Object.entries(D.mio)) b.run("INSERT INTO mio VALUES(?,?,?,?,?,?,?,?,?,?)", [i, ...CAMPOS.map(k => m[k] ?? null)]);
     for (const [i, c] of Object.entries(D.cambios)) b.run("INSERT INTO cambios VALUES(?,?)", [i, JSON.stringify(c)]);
     for (const [i, p] of Object.entries(D.propios)) b.run("INSERT INTO propios VALUES(?,?,?)", [i, p.titulo, JSON.stringify(p.datos)]);
+    for (const [i, p] of Object.entries(D.precios)) b.run("INSERT INTO precios VALUES(?,?,?,?,?,?,?)", [i, ...PRECIOS.map(([k]) => p[k] ?? null), p.fuente, p.fecha]);
     b.run("COMMIT");
     return b.export();
   } finally { b.close(); }
@@ -604,10 +675,11 @@ async function leerDb(bytes) {
   const S = await sql(), b = new S.Database(bytes);
   try {
     const filas = q => { const s = b.prepare(q), l = []; while (s.step()) l.push(s.getAsObject()); s.free(); return l; };
-    const r = {mio: {}, cambios: {}, propios: {}};
+    const r = {mio: {}, cambios: {}, propios: {}, precios: {}};
     for (const f of filas("SELECT * FROM mio")) if (EST[f.estado]) r.mio[f.id] = Object.fromEntries(CAMPOS.map(k => [k, f[k] ?? null]));
     for (const f of filas("SELECT * FROM cambios")) r.cambios[f.id] = JSON.parse(f.datos);
     for (const f of filas("SELECT * FROM propios")) r.propios[f.id] = {titulo: f.titulo, datos: JSON.parse(f.datos)};
+    if (filas("SELECT name FROM sqlite_master WHERE name='precios'").length) for (const f of filas("SELECT * FROM precios")) { const {id, ...p} = f; r.precios[id] = p; }
     return r;
   } finally { b.close(); }
 }
@@ -651,8 +723,8 @@ async function exportarCsv() {
   const l = filtros[modulo] ? items.flatMap(i => i.eds) : [...eds.values()].filter(e => e.k === "oficial");
   if (!l.length) return avisar("No hay nada que exportar.");
   const c = v => { let s = typeof v === "number" ? String(v).replace(".", ",") : String(v ?? ""); if (/^[=+\-@\t\r]/.test(s)) s = "'" + s; return /[";\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
-  const filas = [["Título", "Nombre de la edición", "Región", "Tipo", "Soporte", "Año", "Mes", "Género", "Editora", "Desarrolladora", "Jugadores", "Saga", "Código", "Versión", "Estado", "Conservación", "Pagado (€)", "Valor (€)", "Fecha de compra", "Nota /10", "Comentario"],
-    ...l.map(e => { const m = D.mio[e.i] || {}; return [e._t.t, e.t, (e.r || []).join(", "), TIPO1[e.k], SOPORTES[e.s || "NES"], e.a || "", MESES[e.m || 0], e.g, e.p, e.d, e.j || "", e.f, e.n, [...(e.x || []), ...(e.v || [])].join(", "), m.estado ? EST[m.estado][1] : "", m.conserva, m.precio, m.valor, m.fecha, m.puntos, m.nota]; })];
+  const filas = [["Título", "Nombre de la edición", "Región", "Tipo", "Soporte", "Año", "Mes", "Género", "Editora", "Desarrolladora", "Jugadores", "Saga", "Código", "Versión", "Estado", "Conservación", "Pagado (€)", "Otros gastos (€)", "Valor (€)", "Diferencia (€)", "Precio suelto (€)", "Precio con caja (€)", "Precio completo (€)", "Precio precintado (€)", "Fecha de compra", "Nota /10", "Comentario"],
+    ...l.map(e => { const m = D.mio[e.i] || {}, v = m.estado ? valorDe(e.i)[0] : null, k = coste(e.i); return [e._t.t, e.t, (e.r || []).join(", "), TIPO1[e.k], SOPORTES[e.s || "NES"], e.a || "", MESES[e.m || 0], e.g, e.p, e.d, e.j || "", e.f, e.n, [...(e.x || []), ...(e.v || [])].join(", "), m.estado ? EST[m.estado][1] : "", m.conserva, m.precio, m.gastos, v, v == null || k == null ? null : Math.round((v - k) * 100) / 100, ...PRECIOS.map(([x]) => (D.precios[e.i] || {})[x]), m.fecha, m.puntos, m.nota]; })];
   const a = new File(["\ufeff" + filas.map(f => f.map(c).join(";")).join("\r\n")], "Catalogo NES.csv", {type: "text/csv"});
   hoja("Exportar para Excel", `<p>${plural(l.length, "edición", "ediciones")}, con el filtro que tienes puesto.</p><div class="acc"><button class="primario" id="x-ya">Guardar o enviar el archivo</button></div>`);
   $("#x-ya").onclick = async () => { if (await entregar(a)) cerrar(); };
@@ -663,14 +735,14 @@ let masiva = null;
 async function verDescarga() {
   if (masiva) return pintarMasiva();
   const guardadas = new Set((await (await caches.open(ALMACEN)).keys()).map(r => r.url));
-  const faltan = l => { const m = new Map(); for (const e of l) if (e.c && !fotos.has(e.i)) { const k = claveImg(e, "c"); if (!guardadas.has(k)) m.set(k, e); } return [...m.values()]; };
-  const ops = [["Todas las oficiales", faltan([...eds.values()].filter(e => e.k === "oficial"))], ["Todo el catálogo", faltan([...eds.values()])]];
-  if (filtros[modulo] && items.length) ops.unshift(["Lo que se ve ahora", faltan(items.flatMap(i => i.eds))]);
+  const faltan = (l, tipo = "c") => { const m = new Map(); for (const e of l) if (e[tipo] && !conFoto(e, tipo)) { const k = claveImg(e, tipo); if (!guardadas.has(k)) m.set(k, e); } return [...m.values()]; };
+  const ops = [["Carátulas oficiales", faltan([...eds.values()].filter(e => e.k === "oficial")), "c"], ["Carátulas de todo el catálogo", faltan([...eds.values()]), "c"], ["Fotos de cartuchos", faltan([...eds.values()], "ct"), "ct"]];
+  if (filtros[modulo] && items.length) ops.unshift(["Lo que se ve ahora", faltan(items.flatMap(i => i.eds), tipoGal()), tipoGal()]);
   hoja("Descargar carátulas", `<p>Se descargan solas según las vas viendo. Aquí puedes traerlas de una vez, para verlas sin conexión. Hazlo con wifi: se bajan en tamaño grande y se guardan reducidas.</p>
-    <div class="acc">${ops.map(([n, l], i) => `<button data-d="${i}" ${l.length ? "" : "disabled"}>${n}: ${l.length ? `faltan ${miles(l.length)} (se bajan unos ${miles(Math.max(1, Math.round(l.length * .42)))} MB y ocupan ${Math.max(1, Math.round(l.length * .07))} MB)` : "ya las tienes"}</button>`).join("")}</div>`)
-    .querySelectorAll("[data-d]").forEach(b => b.onclick = () => descargar(ops[+b.dataset.d][1]));
+    <div class="acc">${ops.map(([n, l, tipo], i) => `<button data-d="${i}" ${l.length ? "" : "disabled"}>${n}: ${l.length ? `faltan ${miles(l.length)} (se bajan unos ${miles(Math.max(1, Math.round(l.length * (tipo === "ct" ? .09 : .42))))} MB y ocupan ${Math.max(1, Math.round(l.length * .07))} MB)` : "ya las tienes"}</button>`).join("")}</div>`)
+    .querySelectorAll("[data-d]").forEach(b => b.onclick = () => descargar(ops[+b.dataset.d][1], ops[+b.dataset.d][2]));
 }
-async function descargar(l) {
+async function descargar(l, tipo) {
   const m = masiva = {total: l.length, n: 0, mal: 0, parar: false, corte: ""};
   lleno = false;
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
@@ -681,7 +753,7 @@ async function descargar(l) {
   await Promise.all([1, 2, 3, 4].map(async () => {
     while (pend.length && !m.parar) {
       const e = pend.pop();
-      try { await traer(e, "c"); seguidos = 0; } catch (x) {
+      try { await traer(e, tipo); seguidos = 0; } catch (x) {
         m.mal++;
         if (x.message !== "no-existe" && ++seguidos > 12) { m.parar = true; m.corte = "Se ha perdido la conexión."; }
       }
@@ -709,7 +781,7 @@ $("#b-mas").onclick = () => {
     ["Añadir un juego a mano…", () => { actual = null; fichaDatos(null); }], ["Exportar para Excel…", exportarCsv],
     ...(filtros[modulo] && items.length ? [["Un juego al azar", () => { cerrar(); elegir(items[Math.floor(Math.random() * items.length)].ed.i); }]] : []),
     [o ? "Modo claro" : "Modo oscuro", () => { D.op.tema = o ? "claro" : "oscuro"; persistir(false); tema(); cerrar(); }]];
-  hoja("Opciones", `<div class="acc">${l.map(([n], i) => `<button data-o="${i}">${n}</button>`).join("")}</div><p class="sub" style="margin-top:14px">Datos: libretro, No-Intro y Retool. Carátulas: libretro-thumbnails; son de sus respectivos dueños.</p>`)
+  hoja("Opciones", `<div class="acc">${l.map(([n], i) => `<button data-o="${i}">${n}</button>`).join("")}</div><p class="sub" style="margin-top:14px">Datos: libretro, No-Intro y Retool. Carátulas: libretro-thumbnails. Cartuchos: nes-cart-browser. Las imágenes son de sus respectivos dueños.</p>`)
     .querySelectorAll("[data-o]").forEach(b => b.onclick = () => l[+b.dataset.o][1]());
 };
 ancha.addEventListener("change", () => { if (actual) { cerrar(); $("#lado").hidden = true; detalles(); } });
