@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Catálogo NES</title>
+<meta name="theme-color" content="#DCE6F2">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Catálogo NES">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icono-180.png">
+<link rel="icon" href="icono-192.png">
+<link rel="stylesheet" href="estilo.css">
+</head>
+<body>
+<header id="cab"><h1 id="titulo">Catálogo NES</h1><button id="b-guardar" class="chip" hidden>Guardar cambios</button>
+<button id="b-mas" class="redondo" aria-label="Más opciones">⋯</button></header>
+<nav id="nav" aria-label="Secciones"></nav>
+<main id="main"><p class="vacio">Cargando el catálogo…</p></main>
+<aside id="lado" aria-label="Detalles" hidden></aside>
+<div id="aviso" role="status"></div>
+<dialog id="hoja"></dialog>
+<input type="file" id="archivo" hidden>
+<input type="file" id="foto" accept="image/*" hidden>
+<script src="app.js"></script>
+</body>
+</html>
