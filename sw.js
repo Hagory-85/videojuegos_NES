@@ -1,5 +1,5 @@
 // Catálogo NES: guarda la app para abrirla sin conexión. Al cambiar un archivo, sube el número de VERSION.
-const VERSION = "nes-app-2";
+const VERSION = "nes-app-6";
 const ARCHIVOS = ["./", "index.html", "estilo.css", "app.js", "catalogo.json", "sql-wasm.js", "sql-wasm.wasm",
   "manifest.webmanifest", "icono-180.png", "icono-192.png", "icono-512.png"];
 self.addEventListener("install", e => e.waitUntil(caches.open(VERSION)

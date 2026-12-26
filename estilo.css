@@ -52,7 +52,7 @@ input[type=checkbox]{width:20px;min-height:20px;height:20px;accent-color:var(--a
 .tarjeta{background:var(--cab);text-align:left;border-top:4px solid var(--c);border-radius:6px;padding:10px 12px}
 .tarjeta b,.tarjeta strong,.tarjeta small{display:block}.tarjeta b{color:var(--cabt);font-size:14px}.tarjeta strong{font-size:28px;line-height:1.2}.tarjeta small{color:var(--texto2);font-size:12px}
 h2{font-size:17px;color:var(--cabt);margin:20px 0 8px}
-.anios{display:flex;align-items:flex-end;gap:3px;height:210px}
+.anios{display:flex;align-items:flex-end;gap:3px;height:165px}
 .anios button{flex:1;min-width:0;background:none;border:0;padding:0;display:flex;flex-direction:column;justify-content:flex-end;height:100%;font-size:11px;align-items:stretch;text-align:center;border-radius:0}
 .anios i{background:var(--graf);display:block;min-height:1px;position:relative}
 .anios i u{position:absolute;left:0;right:0;bottom:0;background:#5CB85C}
@@ -100,3 +100,7 @@ body{grid-template:"cab cab cab" auto "nav main lado" 1fr / 190px minmax(0,1fr) 
 #v-orden{margin-bottom:4px}
 @media(max-width:480px){#nav button{font-size:10px}.seg [data-img]{padding:6px 2px;font-size:13px}}
 .din td:first-child{width:auto}
+.corto{display:none}
+@media(max-width:999px){.largo{display:none}.corto{display:inline}}
+#nav button{text-align:left}@media(max-width:999px){#nav button{text-align:center}}
+#hoja .cuerpo>label{display:block;font-size:14px;color:var(--texto2);margin-bottom:8px}#hoja .cuerpo>label.op{display:flex;font-size:15px;color:var(--texto);margin:0}#hoja .cuerpo>label>select{margin-top:3px;font-size:16px;color:var(--texto)}
